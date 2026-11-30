@@ -1049,6 +1049,91 @@ const FIELD_SECTIONS = [
 ];
 const ALL_FIELD_KEYS = FIELD_SECTIONS.flatMap(s=>s.fields.map(f=>f[0]));
 
+const EXPORT_ORDER = [
+
+  "receta",
+  "sort",
+  "comentario",
+
+  "frameSizeZ",
+  "packageSizeZ",
+  "cavityThickness",
+
+  "unitCountX",
+  "unitCountY",
+  "unitSizeX",
+  "unitSizeY",
+  "unitPitchX",
+  "unitPitchY",
+  "unit1stOffsetX",
+  "unit1stOffsetY",
+
+  "visionDetectionChipCount",
+  "visionNonDetectChipVolume",
+
+  "chip1SizeX",
+  "chip1SizeY",
+  "chip1SizeZ",
+
+  "chip2SizeX",
+  "chip2SizeY",
+  "chip2SizeZ",
+
+  "chip3SizeX",
+  "chip3SizeY",
+  "chip3SizeZ",
+
+  "sprinkleResinSpeed",
+  "gramosResinaBuena",
+  "densityOfResin",
+  "dummy",
+
+  "strokeMovingCavityBlock",
+  "fmPosWaitTime",
+  "moldingPressure1",
+
+  "posPreHeat",
+  "posFmStart",
+  "moldingSpeedShift12",
+
+  "compressionTime",
+  "cureTime",
+
+  "editedBy",
+  "editedAt"
+];
+
+function ordenarReceta(receta){
+
+    const ordenada = {};
+
+    EXPORT_ORDER.forEach(campo => {
+
+        if (Object.prototype.hasOwnProperty.call(receta, campo)) {
+            ordenada[campo] = receta[campo];
+        }
+
+    });
+
+    Object.keys(receta).forEach(campo => {
+
+        if (!(campo in ordenada)) {
+            ordenada[campo] = receta[campo];
+        }
+
+    });
+
+    return ordenada;
+
+}
+
+function ordenarTodasLasRecetas(datos){
+
+    return datos.map(r => ordenarReceta(r));
+
+}
+
+
 /* ---------------------------------------------------------------------
    Carga de archivos externos (historial.json / recetario.json)
    --------------------------------------------------------------------- */
@@ -1098,11 +1183,15 @@ async function loadRecetario(){
   }
 
   if(local.length === 0){
-    RDATA = fetched ? JSON.parse(JSON.stringify(fetched)) : [];
+    RDATA = fetched
+    ? ordenarTodasLasRecetas(
+        JSON.parse(JSON.stringify(fetched))
+      )
+    : [];
     await persistRecetario();
   }else{
     const {merged, added} = mergeAdditive(local, fetched, r => r.receta);
-    RDATA = merged;
+    RDATA = ordenarTodasLasRecetas(merged);
     if(added > 0){
       await persistRecetario();
       showToast(`${added} receta(s) nueva(s) agregada(s) desde recetario.json`);
@@ -1114,7 +1203,7 @@ async function loadRecetario(){
       if(!snap.exists()) return;
       const remote = snap.data().records;
       if(JSON.stringify(remote) !== JSON.stringify(RDATA)){
-        RDATA = remote;
+        RDATA = ordenarTodasLasRecetas(remote);
         try{ localStorage.setItem(RECETARIO_STORAGE_KEY, JSON.stringify(RDATA)); }catch(e){}
         try{
           populateRecetaDatalist();
@@ -1125,6 +1214,7 @@ async function loadRecetario(){
   }catch(e){ console.warn("No se pudo activar sincronización en vivo (recetario)", e); }
 }
 async function persistRecetario(){
+  RDATA = ordenarTodasLasRecetas(RDATA);
   try{
     localStorage.setItem(RECETARIO_STORAGE_KEY, JSON.stringify(RDATA));
   }catch(e){
@@ -1843,7 +1933,7 @@ document.getElementById("btn-add-recipe").addEventListener("click", ()=>{
       alert("Ya existe una receta con ese nombre. Edítala en vez de duplicarla.");
       return;
     }
-    RDATA.push(stampEdit(rec));
+    RDATA.push(ordenarReceta(stampEdit(rec)));
     await persistRecetario();
     showToast("Receta agregada");
     card.classList.remove("open");
@@ -1916,6 +2006,8 @@ function renderRecetario(){
         if(dupe){ alert("Ya existe otra receta con ese nombre."); return; }
         Object.assign(rec, updated);
         stampEdit(rec);
+        const idx = RDATA.indexOf(rec);
+        RDATA[idx] = ordenarReceta(rec);
         await persistRecetario();
         showToast("Receta actualizada");
         populateRecetaDatalist();
@@ -1943,18 +2035,64 @@ function renderRecetario(){
 
 document.getElementById("recetario-search").addEventListener("input", renderRecetario);
 
-document.getElementById("btn-recetario-export").addEventListener("click", ()=>{
-  const blob = new Blob([JSON.stringify(RDATA, null, 2)], {type:"application/json"});
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `recetario-compression-${todayISO()}.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  showToast("Copia exportada");
-  markBackupDone();
+document
+.getElementById("btn-recetario-export")
+.addEventListener("click", () => {
+
+    try {
+
+        const orderedData =
+            ordenarTodasLasRecetas(RDATA);
+
+        const json =
+            JSON.stringify(
+                orderedData,
+                null,
+                2
+            );
+
+        const blob =
+            new Blob(
+                [json],
+                {
+                    type: "application/json"
+                }
+            );
+
+        const url =
+            URL.createObjectURL(blob);
+
+        const a =
+            document.createElement("a");
+
+        a.href = url;
+
+        a.download =
+            `recetario-compression-${todayISO()}.json`;
+
+        document.body.appendChild(a);
+
+        a.click();
+
+        document.body.removeChild(a);
+
+        URL.revokeObjectURL(url);
+
+        showToast("Recetario exportado");
+
+        markBackupDone();
+
+    }
+    catch(err){
+
+        console.error(err);
+
+        showToast(
+            "Error al exportar"
+        );
+
+    }
+
 });
 
 document.getElementById("btn-recetario-import").addEventListener("click", ()=>{
@@ -1978,7 +2116,7 @@ document.getElementById("recetario-file-import").addEventListener("change", (e)=
       e.target.value = "";
       return;
     }
-    RDATA = imported;
+    RDATA = ordenarTodasLasRecetas(imported);
     await persistRecetario();
     showToast("Recetario importado");
     try{ populateRecetaDatalist(); renderRecetario(); }catch(err){ console.error(err); }
